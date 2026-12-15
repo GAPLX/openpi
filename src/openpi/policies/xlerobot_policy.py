@@ -27,11 +27,11 @@ ACTION_DIM = len(JOINTS)
 
 
 def make_xlerobot_example() -> dict:
-    """Creates a random raw XLerobot observation, as sent to the policy server at inference time."""
+    """Creates a random XLerobot observation in the format `scripts/serve_bridge.py` passes to `Policy.infer`."""
     return {
-        **{joint: np.float32(np.random.uniform(-90, 90)) for joint in JOINTS},
+        "observation/state": np.random.uniform(-90, 90, size=len(JOINTS)).astype(np.float32),
         **{
-            cam: np.random.randint(256, size=(480, 640, 3), dtype=np.uint8)
+            f"observation/images/{cam}": np.random.randint(256, size=(224, 224, 3), dtype=np.uint8)
             for cam in CAMERAS
         },
         "prompt": "do something",
@@ -45,27 +45,6 @@ def _parse_image(image) -> np.ndarray:
     if image.shape[0] == 3:
         image = einops.rearrange(image, "c h w -> h w c")
     return image
-
-
-@dataclasses.dataclass(frozen=True)
-class XlerobotRawInputsRepack(transforms.DataTransformFn):
-    """Converts a raw XLerobot observation into the format produced by the training repack transform.
-
-    Inference only. Pass it as `repack_transforms` to `create_trained_policy` (`serve_policy.py --env XLEROBOT` does
-    this). `actions` (the RTC `prev_actions`) and `prompt` are kept as is.
-    """
-
-    def __call__(self, data: dict) -> dict:
-        inputs = {
-            "observation/state": np.asarray(
-                [data[joint] for joint in JOINTS], dtype=np.float32
-            ),
-            **{f"observation/images/{cam}": data[cam] for cam in CAMERAS},
-        }
-        for key in ("actions", "prompt"):
-            if key in data:
-                inputs[key] = data[key]
-        return inputs
 
 
 @dataclasses.dataclass(frozen=True)

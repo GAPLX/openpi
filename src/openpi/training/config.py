@@ -394,8 +394,7 @@ class LeRobotLiberoDataConfig(DataConfigFactory):
 class XlerobotDataConfig(DataConfigFactory):
     """Data config for XLerobot datasets recorded by the bridge `DatasetRecorder`.
 
-    At inference time, raw XLerobot observations are converted with
-    `xlerobot_policy.XlerobotRawInputsRepack`, which produces the same keys as the repack transform below.
+    At inference time, `scripts/serve_bridge.py` produces the same keys as the repack transform below.
     """
 
     extra_delta_transform: bool = False

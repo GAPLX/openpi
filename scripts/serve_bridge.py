@@ -14,7 +14,7 @@ import logging
 import numpy as np
 import tyro
 
-from bridge.protocol import Pattern, Query, SourceHello
+from bridge.protocol import Pattern, Query, Rtc, SourceHello
 from bridge.source import run_query
 from openpi.models import rtc as _rtc
 from openpi.policies import policy as _policy
@@ -37,6 +37,8 @@ class Args:
     rtc_config: _rtc.RTCConfig = dataclasses.field(default_factory=_rtc.RTCConfig)
     # Square size the robot resizes (with padding) every camera image to before sending it.
     image_size: int = 224
+    # Run local inference before opening the port. Disable only for cold-start measurements.
+    warmup: bool = True
 
 
 def to_openpi_obs(query: Query) -> dict:
@@ -65,6 +67,20 @@ def make_hello(args: Args, horizon: int) -> SourceHello:
     )
 
 
+def make_warmup_queries(hello: SourceHello) -> tuple[Query, ...]:
+    """Exercise the first query, a refill and another first query using the advertised XLerobot input sizes."""
+    first = Query(
+        state=np.zeros(len(hello.state_names), dtype=np.float32),
+        images={name: np.zeros((*size, 3), dtype=np.uint8) for name, size in hello.cameras.items()},
+        prompt="Pick up the object",
+    )
+    refill = first
+    if hello.rtc:
+        prefix = np.zeros((1, len(hello.action_names)), dtype=np.float32)
+        refill = dataclasses.replace(first, rtc=Rtc(prefix, delay=1))
+    return first, refill, first
+
+
 def make_infer(policy: _policy.Policy):
     def infer(query: Query) -> np.ndarray:
         return np.asarray(policy.infer(to_openpi_obs(query))["actions"], dtype=np.float32)
@@ -80,7 +96,9 @@ def main(args: Args) -> None:
         default_prompt=args.default_prompt,
         rtc_config=args.rtc_config if args.rtc else None,
     )
-    run_query(make_infer(policy), make_hello(args, train_config.model.action_horizon), port=args.port)
+    hello = make_hello(args, train_config.model.action_horizon)
+    warmup = make_warmup_queries(hello) if args.warmup else ()
+    run_query(make_infer(policy), hello, port=args.port, warmup=warmup)
 
 
 if __name__ == "__main__":

@@ -50,6 +50,34 @@ class FakePolicy:
         return {"actions": np.ones((H, 12)), "policy_timing": {"infer_ms": 1.0}}  # float64, like openpi outputs
 
 
+def test_startup_warmup(monkeypatch):
+    policy = FakePolicy()
+    monkeypatch.setattr(serve_bridge._policy_config, "create_trained_policy", lambda *args, **kwargs: policy)
+    calls = []
+
+    def run(infer, hello, *, port, warmup):
+        calls.append(warmup)
+        for query in warmup:
+            infer(query)
+
+    monkeypatch.setattr(serve_bridge, "run_query", run)
+    args = serve_bridge.Args(config="pi0_xlerobot_lora", dir="unused", rtc=True, image_size=192)
+    serve_bridge.main(args)
+    first, refill, last = policy.obs
+    assert first["prompt"] and "rtc" not in first and "rtc" not in last
+    assert first["observation/state"].shape == (12,)
+    for camera in xlerobot_policy.CAMERAS:
+        image = first[f"observation/images/{camera}"]
+        assert image.shape == (192, 192, 3) and image.dtype == np.uint8
+    assert refill["rtc"]["prev_actions"].shape == (1, 12)
+    args.rtc = False
+    serve_bridge.main(args)
+    assert all(query.rtc is None for query in calls[-1])
+    args.warmup = False
+    serve_bridge.main(args)
+    assert not calls[-1]
+
+
 def test_end_to_end_over_the_bridge_protocol():
     args = serve_bridge.Args(config="unused", dir="unused", rtc=True)
     hello = serve_bridge.make_hello(args, H)
